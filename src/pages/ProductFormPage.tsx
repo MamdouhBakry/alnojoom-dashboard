@@ -130,7 +130,9 @@ export function ProductFormPage() {
   const Back = dir === "rtl" ? ArrowRight : ArrowLeft;
   const saveCode = save.error ? (save.error as { code?: string }).code : undefined;
   const erpConflict = saveCode === "ERP_NAME_TAKEN";
-  const erpIdConflict = saveCode === "ERP_ID_TAKEN";
+  // the ERP number field shows its own refusal: used by another product, or not digits only
+  const erpIdError =
+    saveCode === "ERP_ID_TAKEN" ? t.errors.ERP_ID_TAKEN : saveCode === "ERP_ID_INVALID" ? t.errors.ERP_ID_INVALID : undefined;
 
   return (
     <form onSubmit={submit}>
@@ -182,7 +184,7 @@ export function ProductFormPage() {
                 value={form.erpName}
                 onChange={(e) => set("erpName", e.target.value)}
               />
-              <TextInput label={t.productForm.erpId} hint={t.productForm.erpIdHint} error={erpIdConflict ? t.errors.ERP_ID_TAKEN : undefined} dir="ltr" maxLength={80} value={form.erpId} onChange={(e) => set("erpId", e.target.value)} />
+              <TextInput label={t.productForm.erpId} hint={t.productForm.erpIdHint} error={erpIdError} dir="ltr" inputMode="numeric" maxLength={80} value={form.erpId} onChange={(e) => set("erpId", e.target.value)} />
             </div>
           </Card>
 
