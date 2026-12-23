@@ -245,6 +245,11 @@ function TransferReview({ orderId, payment, total }: { orderId: number; payment:
           {t.orders.amount}: <strong className="ltr">{money(total)}</strong>
         </span>
       </div>
+      {payment.transferReference && (
+        <p className="mb-3 text-sm">
+          {t.orders.transferReference}: <strong className="ltr select-all">{payment.transferReference}</strong>
+        </p>
+      )}
       <div className="overflow-hidden rounded-xl border border-line bg-cream/40">
         {loadError != null ? (
           <div className="p-4">
