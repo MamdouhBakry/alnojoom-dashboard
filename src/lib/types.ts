@@ -147,6 +147,8 @@ export interface OrderPayment {
   refundedAmount: number;
   refundedAt: string | null;
   hasReceipt: boolean;
+  /** The bank's reference for the transfer, typed by the customer with the receipt. */
+  transferReference?: string | null;
   receiptMime: string | null;
   receiptUploadedAt: string | null;
   reviewedBy: string | null;
