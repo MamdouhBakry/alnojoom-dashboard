@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, X, ExternalLink, FileText } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, X, ExternalLink, FileText, RotateCcw } from "lucide-react";
 import { useAuth } from "../../auth/AuthProvider";
 import { useI18n } from "../../i18n/I18nProvider";
 import { api } from "../../lib/api";
@@ -23,7 +23,13 @@ export function OrderDetailPage() {
   const { id } = useParams();
   const { t, pick, dir, formatDate } = useI18n();
   const money = useMoney();
-  const order = useQuery({ queryKey: ["orders", "one", id], queryFn: () => api.get<OrderDetail>(`/orders/${id}`) });
+  const order = useQuery({
+    queryKey: ["orders", "one", id],
+    queryFn: () => api.get<OrderDetail>(`/orders/${id}`),
+    // A paid order is sent to Flask in the background right after payment: keep asking while it is on its way
+    // (every 4 s), so staff see "sent" or the failure without refreshing.
+    refetchInterval: (q) => (q.state.data?.status === "paid" && q.state.data.erp.status === "pending" ? 4000 : false),
+  });
 
   if (order.isPending) return <Spinner />;
   if (order.isError) return <ErrorBox error={order.error} onRetry={() => void order.refetch()} />;
@@ -174,13 +180,48 @@ export function OrderDetailPage() {
               <Row label={t.orders.columns.status}>
                 <ErpStatusBadge status={o.erp.status} />
               </Row>
+              {o.erp.ref && (
+                <Row label={t.orders.erpRef}>
+                  <span className="ltr select-all">{o.erp.ref}</span>
+                </Row>
+              )}
               {o.erp.attempts > 0 && <Row label={t.orders.erpAttempts}>{o.erp.attempts}</Row>}
               {o.erp.lastError && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{o.erp.lastError}</p>}
             </dl>
+            <ErpRetry orderId={o.id} status={o.status} erpStatus={o.erp.status} attempts={o.erp.attempts} />
           </Card>
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * "Send to Flask again" for a paid order whose confirmation failed (or is stuck waiting after a failed try).
+ * Only for staff with erp.resend. The backend answers with the new state; the page refreshes.
+ */
+function ErpRetry({ orderId, status, erpStatus, attempts }: { orderId: number; status: OrderDetail["status"]; erpStatus: OrderDetail["erp"]["status"]; attempts: number }) {
+  const { t } = useI18n();
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useFeedback();
+  const errorText = useErrorText();
+  const retry = useMutation({
+    mutationFn: () => api.post<{ outcome: string }>(`/orders/${orderId}/flask-retry`, {}),
+    onSuccess: (r) => {
+      toast(r.outcome === "synced" ? t.orders.erpRetryDone : r.outcome === "not_retryable" ? t.orders.erpRetryNotNeeded : t.orders.erpRetryQueued);
+      void qc.invalidateQueries({ queryKey: ["orders"] });
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const show = can("erp.resend") && status === "paid" && (erpStatus === "failed" || (erpStatus === "pending" && attempts > 0));
+  if (!show) return null;
+  return (
+    <div className="mt-3">
+      <Button variant="secondary" busy={retry.isPending} icon={<RotateCcw className="size-4" />} onClick={() => retry.mutate()}>
+        {t.orders.erpRetry}
+      </Button>
+    </div>
   );
 }
 
