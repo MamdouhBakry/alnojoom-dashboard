@@ -23,16 +23,20 @@ export function OrderDetailPage() {
   const { id } = useParams();
   const { t, pick, dir, formatDate } = useI18n();
   const money = useMoney();
+  // A paid order is sent to Flask in the background right after payment: ask again every 4 s while it is on its
+  // way, for one minute after the page opens or after "send again" (a later retry is hours away, or sending
+  // may be switched off: never poll for ever).
+  const [watchUntil, setWatchUntil] = useState(() => Date.now() + 60_000);
   const order = useQuery({
     queryKey: ["orders", "one", id],
     queryFn: () => api.get<OrderDetail>(`/orders/${id}`),
-    // A paid order is sent to Flask in the background right after payment: keep asking while it is on its way
-    // (every 4 s), so staff see "sent" or the failure without refreshing.
-    refetchInterval: (q) => (q.state.data?.status === "paid" && q.state.data.erp.status === "pending" ? 4000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.status === "paid" && q.state.data.erp.status === "pending" && Date.now() < watchUntil ? 4000 : false,
   });
 
   if (order.isPending) return <Spinner />;
-  if (order.isError) return <ErrorBox error={order.error} onRetry={() => void order.refetch()} />;
+  // A failed background refresh keeps the page as it was; only a first load that failed shows the error.
+  if (order.isError && !order.data) return <ErrorBox error={order.error} onRetry={() => void order.refetch()} />;
   const o = order.data;
   const Back = dir === "rtl" ? ArrowRight : ArrowLeft;
   const unit = (u: "kg" | "ton") => (u === "kg" ? t.orders.unitKg : t.orders.unitTon);
@@ -188,7 +192,7 @@ export function OrderDetailPage() {
               {o.erp.attempts > 0 && <Row label={t.orders.erpAttempts}>{o.erp.attempts}</Row>}
               {o.erp.lastError && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{o.erp.lastError}</p>}
             </dl>
-            <ErpRetry orderId={o.id} status={o.status} erpStatus={o.erp.status} attempts={o.erp.attempts} />
+            <ErpRetry orderId={o.id} status={o.status} erp={o.erp} onSent={() => setWatchUntil(Date.now() + 60_000)} />
           </Card>
         </div>
       </div>
@@ -200,21 +204,31 @@ export function OrderDetailPage() {
  * "Send to Flask again" for a paid order whose confirmation failed (or is stuck waiting after a failed try).
  * Only for staff with erp.resend. The backend answers with the new state; the page refreshes.
  */
-function ErpRetry({ orderId, status, erpStatus, attempts }: { orderId: number; status: OrderDetail["status"]; erpStatus: OrderDetail["erp"]["status"]; attempts: number }) {
+type RetryOutcome = "synced" | "retry" | "scheduled" | "failed" | "skipped" | "off" | "not_retryable";
+
+function ErpRetry({ orderId, status, erp, onSent }: { orderId: number; status: OrderDetail["status"]; erp: OrderDetail["erp"]; onSent: () => void }) {
   const { t } = useI18n();
   const { can } = useAuth();
   const qc = useQueryClient();
   const { toast } = useFeedback();
   const errorText = useErrorText();
   const retry = useMutation({
-    mutationFn: () => api.post<{ outcome: string }>(`/orders/${orderId}/flask-retry`, {}),
+    mutationFn: () => api.post<{ outcome: RetryOutcome; erp?: { lastError: string | null } }>(`/orders/${orderId}/flask-retry`, {}),
     onSuccess: (r) => {
-      toast(r.outcome === "synced" ? t.orders.erpRetryDone : r.outcome === "not_retryable" ? t.orders.erpRetryNotNeeded : t.orders.erpRetryQueued);
+      if (r.outcome === "synced") toast(t.orders.erpRetryDone);
+      else if (r.outcome === "retry" || r.outcome === "scheduled") toast(t.orders.erpRetryQueued);
+      // Flask refused again: nothing will retry by itself, say why.
+      else if (r.outcome === "failed") toast(`${t.orders.erpRetryFailed}${r.erp?.lastError ? ` (${r.erp.lastError})` : ""}`, "error");
+      else if (r.outcome === "off") toast(t.orders.erpRetryOff, "error");
+      else toast(t.orders.erpRetryNotNeeded);
+      onSent();
       void qc.invalidateQueries({ queryKey: ["orders"] });
     },
     onError: (e) => toast(errorText(e), "error"),
   });
-  const show = can("erp.resend") && status === "paid" && (erpStatus === "failed" || (erpStatus === "pending" && attempts > 0));
+  // Failed for good, or a failed try now waiting for its next retry (it has an error). Never while the first
+  // send is still on its way (pending, no error yet).
+  const show = can("erp.resend") && status === "paid" && (erp.status === "failed" || (erp.status === "pending" && !!erp.lastError));
   if (!show) return null;
   return (
     <div className="mt-3">
