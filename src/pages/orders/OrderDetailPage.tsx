@@ -62,7 +62,7 @@ export function OrderDetailPage() {
           {o.payments
             .filter((p) => p.method === "bank_transfer" && p.status === "pending_review")
             .map((p) => (
-              <TransferReview key={p.id} orderId={o.id} payment={p} total={o.total} />
+              <TransferReview key={p.id} orderId={o.id} payment={p} total={o.total} holdExpiresAt={o.holdExpiresAt ?? null} />
             ))}
 
           <Card title={t.orders.items}>
@@ -240,13 +240,22 @@ function ErpRetry({ orderId, status, erp, onSent }: { orderId: number; status: O
 }
 
 /** The receipt next to the amount, with confirm / reject for staff who may confirm payments. */
-function TransferReview({ orderId, payment, total }: { orderId: number; payment: OrderPayment; total: number }) {
+function TransferReview({ orderId, payment, total, holdExpiresAt }: { orderId: number; payment: OrderPayment; total: number; holdExpiresAt: string | null }) {
   const { t, formatDate } = useI18n();
   const { can } = useAuth();
   const { toast } = useFeedback();
   const errorText = useErrorText();
   const money = useMoney();
   const qc = useQueryClient();
+  // The stock hold ended: the transfer can no longer be confirmed (the backend refuses too, HOLD_EXPIRED).
+  const [holdOver, setHoldOver] = useState(() => !!holdExpiresAt && Date.parse(holdExpiresAt) <= Date.now());
+  useEffect(() => {
+    if (!holdExpiresAt) return;
+    const left = Date.parse(holdExpiresAt) - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setHoldOver(true), Math.min(left, 2_147_000_000));
+    return () => clearTimeout(timer);
+  }, [holdExpiresAt]);
   const [url, setUrl] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [dialog, setDialog] = useState<"confirm" | "reject" | null>(null);
@@ -305,6 +314,11 @@ function TransferReview({ orderId, payment, total }: { orderId: number; payment:
           {t.orders.transferReference}: <strong className="ltr select-all">{payment.transferReference}</strong>
         </p>
       )}
+      {holdExpiresAt && (
+        <p className={`mb-3 rounded-lg px-3 py-2 text-sm ${holdOver ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`}>
+          {holdOver ? t.orders.holdExpired : `${t.orders.holdEndsAt}: ${formatDate(holdExpiresAt)}`}
+        </p>
+      )}
       <div className="overflow-hidden rounded-xl border border-line bg-cream/40">
         {loadError != null ? (
           <div className="p-4">
@@ -331,7 +345,7 @@ function TransferReview({ orderId, payment, total }: { orderId: number; payment:
           <Button variant="danger" icon={<X className="size-4" />} onClick={() => setDialog("reject")}>
             {t.orders.reject}
           </Button>
-          <Button icon={<Check className="size-4" />} onClick={() => setDialog("confirm")}>
+          <Button icon={<Check className="size-4" />} onClick={() => setDialog("confirm")} disabled={holdOver}>
             {t.orders.confirm}
           </Button>
         </div>

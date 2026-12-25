@@ -175,6 +175,8 @@ export interface OrderDetail {
   cancelReason: string | null;
   createdAt: string;
   transferDueAt: string | null;
+  /** Website orders: when the stock hold in Flask ends; a transfer can be confirmed only before. */
+  holdExpiresAt?: string | null;
   erp: { status: ErpStatus; ref: string | null; attempts: number; lastError: string | null; syncedAt: string | null };
   payments: OrderPayment[];
 }
