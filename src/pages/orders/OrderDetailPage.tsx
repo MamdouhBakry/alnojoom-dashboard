@@ -247,11 +247,13 @@ function TransferReview({ orderId, payment, total, holdExpiresAt }: { orderId: n
   const errorText = useErrorText();
   const money = useMoney();
   const qc = useQueryClient();
-  // The stock hold ended: the transfer can no longer be confirmed (the backend refuses too, HOLD_EXPIRED).
-  const [holdOver, setHoldOver] = useState(() => !!holdExpiresAt && Date.parse(holdExpiresAt) <= Date.now());
+  // The stock hold ended (or ends within 5 minutes, the backend's approve margin): the transfer can no longer be
+  // confirmed (the backend refuses too, HOLD_EXPIRED).
+  const APPROVE_MARGIN_MS = 5 * 60_000;
+  const [holdOver, setHoldOver] = useState(() => !!holdExpiresAt && Date.parse(holdExpiresAt) - APPROVE_MARGIN_MS <= Date.now());
   useEffect(() => {
     if (!holdExpiresAt) return;
-    const left = Date.parse(holdExpiresAt) - Date.now();
+    const left = Date.parse(holdExpiresAt) - APPROVE_MARGIN_MS - Date.now();
     if (left <= 0) return;
     const timer = setTimeout(() => setHoldOver(true), Math.min(left, 2_147_000_000));
     return () => clearTimeout(timer);
