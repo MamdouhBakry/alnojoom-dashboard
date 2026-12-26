@@ -151,6 +151,8 @@ export interface OrderPayment {
   transferReference?: string | null;
   receiptMime: string | null;
   receiptUploadedAt: string | null;
+  /** The approved transfer receipt in Flask (sent after the order is confirmed there). null = not due. */
+  receiptFlask?: { status: "pending" | "sent" | "failed"; attempts: number; lastError: string | null; sentAt: string | null } | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewNote: string | null;
