@@ -19,6 +19,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** "auto_refund:hold_expired" → readable text; anything else (Moyasar's own reasons) as it is. */
+function failureText(reason: string, m: { refundKinds: Record<string, string>; refundWhy: Record<string, string> }) {
+  const [kind, why] = reason.split(":", 2);
+  const text = kind ? m.refundKinds[kind] : undefined;
+  return text ? (why && m.refundWhy[why] ? `${text} (${m.refundWhy[why]})` : text) : reason;
+}
+
 export function OrderDetailPage() {
   const { id } = useParams();
   const { t, pick, dir, formatDate } = useI18n();
@@ -135,7 +142,7 @@ export function OrderDetailPage() {
                     )}
                     {p.failureReason && (
                       <div className="text-xs text-red-700">
-                        {t.orders.failure}: {p.failureReason}
+                        {t.orders.failure}: {failureText(p.failureReason, t.orders)}
                       </div>
                     )}
                     {p.reviewedBy && (
@@ -204,7 +211,7 @@ export function OrderDetailPage() {
  * "Send to Flask again" for a paid order whose confirmation failed (or is stuck waiting after a failed try).
  * Only for staff with erp.resend. The backend answers with the new state; the page refreshes.
  */
-type RetryOutcome = "synced" | "retry" | "scheduled" | "failed" | "skipped" | "off" | "not_retryable";
+type RetryOutcome = "synced" | "retry" | "scheduled" | "failed" | "skipped" | "off" | "not_retryable" | "cancelled";
 
 function ErpRetry({ orderId, status, erp, onSent }: { orderId: number; status: OrderDetail["status"]; erp: OrderDetail["erp"]; onSent: () => void }) {
   const { t } = useI18n();
@@ -220,6 +227,7 @@ function ErpRetry({ orderId, status, erp, onSent }: { orderId: number; status: O
       // Flask refused again: nothing will retry by itself, say why.
       else if (r.outcome === "failed") toast(`${t.orders.erpRetryFailed}${r.erp?.lastError ? ` (${r.erp.lastError})` : ""}`, "error");
       else if (r.outcome === "off") toast(t.orders.erpRetryOff, "error");
+      else if (r.outcome === "cancelled") toast(t.orders.erpRetryCancelled, "error");
       else toast(t.orders.erpRetryNotNeeded);
       onSent();
       void qc.invalidateQueries({ queryKey: ["orders"] });
