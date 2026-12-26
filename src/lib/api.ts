@@ -1,6 +1,6 @@
 /** Thin client for alnojoom-backend. The staff session travels in an HttpOnly cookie. */
 
-const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "") ?? "http://localhost:4000";
+const BASE = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, "") ?? (import.meta.env.DEV ? "http://localhost:4000" : "");
 const ADMIN = `${BASE}/api/v1/admin`;
 
 export class ApiError extends Error {

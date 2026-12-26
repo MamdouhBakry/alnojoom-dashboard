@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useI18n } from "../i18n/I18nProvider";
 import type { Permission } from "../lib/types";
 import { LanguageButton } from "./LanguageButton";
+import { RetailPreviewSwitch } from "./RetailPreviewSwitch";
 import { Spinner, cx } from "./ui";
 
 interface NavItem {
@@ -119,6 +120,7 @@ export function Layout() {
           <LanguageButton />
         </header>
         <main className="flex-1 px-4 py-6 lg:px-8">
+          {!locked && location.pathname === "/" && can("staff.manage") && <RetailPreviewSwitch />}
           <Outlet />
         </main>
       </div>
