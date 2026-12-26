@@ -19,6 +19,13 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** "auto_refund:hold_expired" → readable text; anything else (Moyasar's own reasons) as it is. */
+function failureText(reason: string, m: { refundKinds: Record<string, string>; refundWhy: Record<string, string> }) {
+  const [kind, why] = reason.split(":", 2);
+  const text = kind ? m.refundKinds[kind] : undefined;
+  return text ? (why && m.refundWhy[why] ? `${text} (${m.refundWhy[why]})` : text) : reason;
+}
+
 export function OrderDetailPage() {
   const { id } = useParams();
   const { t, pick, dir, formatDate } = useI18n();
@@ -135,7 +142,7 @@ export function OrderDetailPage() {
                     )}
                     {p.failureReason && (
                       <div className="text-xs text-red-700">
-                        {t.orders.failure}: {p.failureReason}
+                        {t.orders.failure}: {failureText(p.failureReason, t.orders)}
                       </div>
                     )}
                     {p.reviewedBy && (
