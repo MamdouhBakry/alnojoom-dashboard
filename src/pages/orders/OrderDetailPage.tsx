@@ -6,7 +6,7 @@ import { useAuth } from "../../auth/AuthProvider";
 import { useI18n } from "../../i18n/I18nProvider";
 import { api } from "../../lib/api";
 import type { OrderDetail, OrderPayment } from "../../lib/types";
-import { Button, Card, ErrorBox, Modal, PageHeader, Spinner, TextInput, useErrorText } from "../../components/ui";
+import { Button, Card, cx, ErrorBox, Modal, PageHeader, Spinner, TextInput, useErrorText } from "../../components/ui";
 import { useFeedback } from "../../components/feedback";
 import { ErpStatusBadge, OrderStatusBadge, PaymentStatusBadge, useMoney } from "./orderUi";
 
@@ -200,6 +200,7 @@ export function OrderDetailPage() {
               {o.erp.lastError && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{o.erp.lastError}</p>}
             </dl>
             <ErpRetry orderId={o.id} status={o.status} erp={o.erp} onSent={() => setWatchUntil(Date.now() + 60_000)} />
+            <ReceiptInFlask orderId={o.id} payment={o.payments.find((p) => p.method === "bank_transfer" && p.status === "paid")} onSent={() => setWatchUntil(Date.now() + 60_000)} />
           </Card>
         </div>
       </div>
@@ -243,6 +244,51 @@ function ErpRetry({ orderId, status, erp, onSent }: { orderId: number; status: O
       <Button variant="secondary" busy={retry.isPending} icon={<RotateCcw className="size-4" />} onClick={() => retry.mutate()}>
         {t.orders.erpRetry}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * The approved transfer receipt in Flask (Zanon's review 2026-12-25): sent after the order is confirmed there.
+ * Status line, and "send the receipt again" for staff with erp.resend when it failed (Flask keeps one copy).
+ */
+function ReceiptInFlask({ orderId, payment, onSent }: { orderId: number; payment?: OrderPayment; onSent: () => void }) {
+  const { t } = useI18n();
+  const { can } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useFeedback();
+  const errorText = useErrorText();
+  const resend = useMutation({
+    mutationFn: () => api.post<{ outcome: "sent" | "retry" | "scheduled" | "failed" | "skipped" | "off" | "not_retryable" }>(`/orders/${orderId}/receipt-retry`, {}),
+    onSuccess: (r) => {
+      if (r.outcome === "sent") toast(t.orders.receiptFlaskDone);
+      else if (r.outcome === "retry" || r.outcome === "scheduled") toast(t.orders.erpRetryQueued);
+      else if (r.outcome === "failed") toast(t.orders.receiptFlaskStillFailed, "error");
+      else if (r.outcome === "off") toast(t.orders.erpRetryOff, "error");
+      else toast(t.orders.erpRetryNotNeeded);
+      onSent();
+      void qc.invalidateQueries({ queryKey: ["orders"] });
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const r = payment?.receiptFlask;
+  if (!r) return null;
+  const tone = r.status === "sent" ? "text-emerald-700" : r.status === "failed" ? "text-red-700" : "text-amber-700";
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <dl>
+        <Row label={t.orders.receiptFlask}>
+          <span className={cx("font-semibold", tone)}>{t.orders.receiptFlaskStatus[r.status]}</span>
+        </Row>
+      </dl>
+      {r.status !== "sent" && r.lastError && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{r.lastError}</p>}
+      {can("erp.resend") && (r.status === "failed" || (r.status === "pending" && !!r.lastError)) && (
+        <div className="mt-3">
+          <Button variant="secondary" busy={resend.isPending} icon={<RotateCcw className="size-4" />} onClick={() => resend.mutate()}>
+            {t.orders.receiptFlaskRetry}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
